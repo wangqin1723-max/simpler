@@ -46,6 +46,7 @@ template <class Run>
 class QueuedSubmission;
 
 class ChipWorkerNativeRun;
+struct CalendarPermit;
 class ChipWorker;
 class NativeSubmissionState;
 class CallArgumentSnapshot;
@@ -310,7 +311,7 @@ public:
     ChipRun submit_chip_run(
         int32_t callable_id, const ChipStorageTaskArgs &args, const CallConfig &config, const PipelineSlotLease &lease,
         uint64_t run_id, uint64_t dispatch_id, volatile int32_t *accepted_state = nullptr, int32_t accepted_value = 0,
-        bool activated = true, NativeRunProvenance provenance = {}
+        bool activated = true, NativeRunProvenance provenance = {}, CalendarPermit *calendar = nullptr
     );
     // Direct admission uses the lane's capacity and generations. With a caller
     // stream, success means the whole run and its exit wait have been enqueued;
@@ -811,6 +812,7 @@ private:
     SimplerRunFn run_fn_ = nullptr;
     SimplerPrepareRunFn prepare_caller_run_fn_ = nullptr;
     SimplerPrepareRunFn prepare_run_fn_ = nullptr;
+    decltype(&simpler_prepare_run_with_calendar_group) prepare_calendar_fn_ = nullptr;
     SimplerNativeRunFn launch_run_fn_ = nullptr;
     ValidateExecutionContextFn validate_execution_context_fn_ = nullptr;
     ValidateCallerStreamFn validate_caller_stream_fn_ = nullptr;
@@ -1103,7 +1105,8 @@ private:
         int32_t callable_id, std::shared_ptr<const ChipStorageTaskArgs> args, const CallConfig &config,
         PipelineSlotLease lease, uint64_t run_id, uint64_t dispatch_id, volatile int32_t *accepted_state,
         int32_t accepted_value, bool admit_pipeline_generation, NativeRunProvenance provenance,
-        SimplerPrepareRunFn prepare, ChipWorkerNativeRun *waiting_attempt = nullptr
+        SimplerPrepareRunFn prepare, ChipWorkerNativeRun *waiting_attempt = nullptr,
+        const CalendarPhaseGroup *calendar = nullptr
     );
     void submit_native_run_to_caller(const ChipWorkerNativeRun &run, void *caller_stream);
     bool supports_execution_gate() const;

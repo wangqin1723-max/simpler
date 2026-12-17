@@ -26,41 +26,15 @@
 
 Runtime::Runtime() {
     static std::atomic<uint64_t> next_shared_state_generation{1};
-    // Initialize the device-copied descriptor (`dev`).
+    // The entire descriptor is copied to the device. Clear alignment
+    // padding too, so a reused slot cannot publish stale host bytes.
+    std::memset(&dev, 0, sizeof(dev));
     std::memset(host_shared_state_.workers, 0, sizeof(host_shared_state_.workers));
     dev.shared_state_addr = reinterpret_cast<uint64_t>(&host_shared_state_);
-    dev.scheduler_bootstrap.runtime_mode = 0;
-    dev.scheduler_bootstrap.calendar_worker_limits = 0;
-    dev.scheduler_bootstrap.worker_context_base = 0;
-    dev.scheduler_bootstrap.lifecycle_notify_address = 0;
-    dev.scheduler_bootstrap.rejected_exit_address = 0;
     dev.scheduler_bootstrap.shared_state_generation =
         next_shared_state_generation.fetch_add(1, std::memory_order_relaxed);
-    dev.worker_count = 0;
-    dev.chip_swimlane_level = 0;
-    dev.pmu_event_type = 0;
-    dev.dump_args_level = 0;
     dev.aicpu_thread_num = 1;
-    dev.ccu_workspace_addr = 0;
-    std::memset(dev.aicpu_allowed_cpus, 0, sizeof(dev.aicpu_allowed_cpus));
-    dev.aicpu_allowed_cpu_count = 0;
-    dev.aicpu_launch_count = 0;
-    dev.host_total_tasks = 0;
-    dev.graph_section_base = 0;
-    dev.graph_section_bytes = 0;
-    dev.graph_section_offset = 0;
-    dev.image_section = {};
-    dev.calendar_start_gate_local = 0;
-    dev.calendar_start_gate_config = 0;
-    dev.calendar_start_gate_epoch = 0;
     dev.graph_section_source = static_cast<uint32_t>(GraphSectionSource::None);
-    dev.sm_image_bytes = 0;
-    dev.gm_sm_ptr_ = nullptr;
-    dev.prebuilt_arena_base_ = nullptr;
-    dev.prebuilt_runtime_offset_ = 0;
-
-    dev.callable_table_addr_ = 0;
-    dev.callable_table_len_ = 0;
 
     host_.active_callable_id_ = -1;
     host_.pending_publication_ = {};

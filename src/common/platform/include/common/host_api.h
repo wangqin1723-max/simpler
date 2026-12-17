@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/calendar_phase_exchange.h"
 #include "common/chip_swimlane_extension.h"
 #include "common/device_run_result.h"
 #include "common/launch_entry_args.h"
@@ -45,7 +46,7 @@ inline constexpr bool is_valid_calendar_pgo_mode(int32_t mode) noexcept {
            mode <= static_cast<int32_t>(CalendarPgoMode::Disabled);
 }
 
-enum class CallableHostStateKind { CalendarCache, GraphConfigStructures };
+enum class CallableHostStateKind { CalendarCache, GraphConfigStructures, CalendarGroup };
 using HostCallableStateFactory = std::shared_ptr<void> (*)();
 
 // Borrowed source views, valid through stage_launch_metadata; the platform
@@ -313,6 +314,8 @@ struct HostApiOps {
         void *runner_ctx, int32_t callable_id, CallableHostStateKind kind, HostCallableStateFactory factory
     ) = nullptr;
     // A cold eager sample needs its own device generation through background readback.
+    // SIMPLER_RUNTIME_ERR_RESOURCE_UNAVAILABLE means the request exceeds the full
+    // sample budget. Other failures leave the bucket eligible for a later retry.
     int (*acquire_calendar_sample_storage)(
         void *, uint32_t, size_t, size_t, void **, void **, std::shared_ptr<void> *
     ) = nullptr;
@@ -342,6 +345,8 @@ public:
 
     void set_calendar_pgo_mode(CalendarPgoMode mode) { calendar_pgo_mode_ = mode; }
     CalendarPgoMode calendar_pgo_mode() const { return calendar_pgo_mode_; }
+    void set_calendar_phase_group(const CalendarPhaseGroup *group) { calendar_phase_group_ = group; }
+    const CalendarPhaseGroup *calendar_phase_group() const { return calendar_phase_group_; }
     std::optional<uint64_t> outer_calendar_hash() const noexcept { return outer_calendar_hash_; }
 
     UrmaRunLease urma;
@@ -688,5 +693,6 @@ private:
     AcquireSplitStaging acquire_split_staging_;
     CalendarFeedbackMode calendar_feedback_mode_;
     CalendarPgoMode calendar_pgo_mode_{CalendarPgoMode::Default};
+    const CalendarPhaseGroup *calendar_phase_group_{nullptr};
     std::optional<uint64_t> outer_calendar_hash_;
 };
