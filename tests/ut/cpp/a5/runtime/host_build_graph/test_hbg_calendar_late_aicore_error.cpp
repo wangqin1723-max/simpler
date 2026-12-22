@@ -1384,7 +1384,11 @@ TEST_F(OneshotRun, AbortedLaunchRetainsPacketUntilLateAckThenReusesItForNextSubm
 TEST_F(OneshotRun, OneshotPeerReturnsLaneErrorWhileAbortOwnerIsBlocked) {
     ASSERT_NO_FATAL_FAILURE(start(2));
     // Model a materialized Graph whose publisher still holds the publication lock.
-    use_prepared_graph();
+    use_prepared_graph(1);
+    progress_word = 2;
+    image.control.lane_error_claim = 2;
+    image.control.lane_error_task = 1;
+    image.control.lane_error_detail = 123;
     image.control.lane_error = static_cast<uint64_t>(SchedulerGraphResult::ASYNC_COMPLETION_INVALID);
     ack_all();
     __atomic_store_n(&image.prepare.publish_lock, uint64_t{1}, __ATOMIC_RELEASE);
@@ -1412,6 +1416,7 @@ TEST_F(OneshotRun, OneshotPeerReturnsLaneErrorWhileAbortOwnerIsBlocked) {
     const auto first = log.find("lane reported error");
     EXPECT_NE(first, std::string::npos);
     EXPECT_EQ(first, log.rfind("lane reported error"));
+    EXPECT_NE(log.find("task=0 detail=123; 2 of 4 completion credits observed"), std::string::npos);
 
     EXPECT_TRUE(claimed);
     EXPECT_EQ(error_at_claim, SIMPLER_ERROR_ASYNC_COMPLETION_INVALID);

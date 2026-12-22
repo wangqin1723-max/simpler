@@ -1203,6 +1203,27 @@ inline __aicore__ void percounter_observe_calendar_range(__gm__ void *begin, __g
     percounter_memory_barrier();
 }
 
+// Share the Graph entry gate and cache maintenance across lane specializations.
+static __attribute__((noinline)) __aicore__ bool percounter_calendar_enter_graph(
+    const LaneConfig &cfg, CalendarSyncState &boundaries, const __gm__ CalendarExecutionRow *rows,
+    const __gm__ CalendarRowDiagnostics *diagnostics, uint32_t next, uint32_t row_count
+) {
+    if (!percounter_calendar_wait_graph_ready(cfg, ++boundaries.graphs_entered, boundaries)) return false;
+    if (next == row_count) return true;
+
+    // Invalidate lines covering or prefetched past the SyncAll row before reading the new segment.
+    constexpr uint32_t prefetch_guard_rows = 16;
+    const uint32_t remaining = row_count - next;
+    const uint32_t count = remaining > prefetch_guard_rows ? prefetch_guard_rows : remaining;
+    auto *next_rows = const_cast<__gm__ CalendarExecutionRow *>(rows + next);
+    percounter_observe_calendar_range(next_rows, next_rows + count);
+    if (diagnostics != nullptr) {
+        auto *next_diags = const_cast<__gm__ CalendarRowDiagnostics *>(diagnostics + next);
+        percounter_observe_calendar_range(next_diags, next_diags + count);
+    }
+    return true;
+}
+
 #if defined(__CCE_AICORE__)
 // Each phase's bindings are immutable once START or its Graph entry gate admits it.
 // The block context becomes live at each call.
@@ -1705,25 +1726,9 @@ inline __attribute__((noinline)) __aicore__ bool percounter_calendar_execute_lan
                     cfg, image, bytes, row->dispatch_and_barriers, row->wait_count, row->mix_delta
                 ))
                 return false;
-            if (calendar_row_is_graph_entry_sync(row->flags)) {
-                if (!percounter_calendar_wait_graph_ready(cfg, ++boundaries.graphs_entered, boundaries)) return false;
-                // Invalidate any Scalar DCache lines covering or prefetched past
-                // this SyncAll row before reading the newly assembled Graph segment.
-                const uint32_t remaining_rows = row_count - (i + 1);
-                if (remaining_rows != 0) {
-                    constexpr uint32_t prefetch_guard_rows = 16;
-                    const uint32_t guard_count =
-                        remaining_rows > prefetch_guard_rows ? prefetch_guard_rows : remaining_rows;
-                    auto *next_rows = const_cast<__gm__ CalendarExecutionRow *>(row + 1);
-                    percounter_observe_calendar_range(next_rows, next_rows + guard_count);
-                    if constexpr (RecordDiagnostics) {
-                        if (diagnostics != nullptr) {
-                            auto *next_diags = const_cast<__gm__ CalendarRowDiagnostics *>(diagnostics + i + 1);
-                            percounter_observe_calendar_range(next_diags, next_diags + guard_count);
-                        }
-                    }
-                }
-            }
+            if (calendar_row_is_graph_entry_sync(row->flags) &&
+                !percounter_calendar_enter_graph(cfg, boundaries, rows, diagnostics, i + 1, row_count))
+                return false;
             if (!boundaries.issued) boundaries.issue(cfg);
             sequence_base = uint32_t{row->block_index} | (uint32_t{row->block_count} << 16);
             phase_begin = i + 1;

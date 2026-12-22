@@ -360,7 +360,8 @@ private:
     bool armed_{false};
 };
 
-inline void percounter_observe_completion_counts(
+// Completion scans only supply diagnostics after a lane failure or a timeout.
+inline __attribute__((noinline, cold)) void percounter_observe_completion_counts(
     PercounterControl *control, const CalendarRangeHeader *calendar, uint64_t &resolved, uint64_t &completion_target
 ) {
     resolved = 0;
@@ -390,13 +391,10 @@ inline void percounter_observe_completion_counts(
     }
 }
 
-inline uint64_t percounter_check_lane_error(
-    PercounterControl *control, SharedMemoryHeader &header, uint64_t resolved, uint64_t completion_target,
-    const CalendarRangeHeader *calendar = nullptr
+inline __attribute__((noinline, cold)) void percounter_log_lane_error(
+    PercounterControl *control, uint64_t error, uint64_t resolved, uint64_t completion_target,
+    const CalendarRangeHeader *calendar
 ) {
-    cache_invalidate_range(&control->lane_error, sizeof(control->lane_error));
-    const uint64_t error = __atomic_load_n(&control->lane_error, __ATOMIC_ACQUIRE);
-    if (error == 0 || !latch_aicore_scheduler_runtime_error(&header.sched_error_code, error)) return error;
     if (calendar != nullptr && completion_target == 0) {
         percounter_observe_completion_counts(control, calendar, resolved, completion_target);
     }
@@ -410,6 +408,17 @@ inline uint64_t percounter_check_lane_error(
         " completion credits observed",
         error, task, detail, resolved, completion_target
     );
+}
+
+inline uint64_t percounter_check_lane_error(
+    PercounterControl *control, SharedMemoryHeader &header, uint64_t resolved, uint64_t completion_target,
+    const CalendarRangeHeader *calendar = nullptr
+) {
+    cache_invalidate_range(&control->lane_error, sizeof(control->lane_error));
+    const uint64_t error = __atomic_load_n(&control->lane_error, __ATOMIC_ACQUIRE);
+    if (error != 0 && latch_aicore_scheduler_runtime_error(&header.sched_error_code, error)) {
+        percounter_log_lane_error(control, error, resolved, completion_target, calendar);
+    }
     return error;
 }
 
